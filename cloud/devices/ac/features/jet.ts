@@ -27,8 +27,8 @@ export function jet(dev: ACDevice, config: DeviceDiscovery) {
      * in the OFF state is ignored. Be consistent and only allow enabling Jet mode when running in
      * the right mode.
      *
-     * The value needs to be written at each power up in heat/cool mode, but in a separate message:
-     * it is remembered and re-sent.
+     * Restore remembered Jet ON in a separate message. Re-sending OFF on a transition is
+     * unnecessary and makes the unit beep.
      */
     const req = dev.runningIn(
         jetModes.length === 2 ? 'AC on, in Cooling or Heating' : jetCool ? 'AC on, in Cooling' : 'AC on, in Heating',
@@ -45,6 +45,7 @@ export function jet(dev: ACDevice, config: DeviceDiscovery) {
         },
         true,
         req,
+        { shouldResend: (value) => value === 'ON' },
     )
     dev.descriptions.add(
         config,

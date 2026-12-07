@@ -43,7 +43,9 @@ export function energy(dev: ACDevice, config: DeviceDiscovery) {
             ON_OFF,
             true,
             coolOnly,
-            { resendOnEdges: true },
+            // DualCool defaults to OFF on power-up. Keep explicit OFF writes and
+            // don't change the separate Active Energy Control feature above.
+            { resendOnEdges: true, shouldResend: (value) => value === 'ON' },
         )
         dev.descriptions.add(
             config,

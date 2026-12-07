@@ -280,6 +280,66 @@ describe(MODEL_ID, () => {
         dev.drop()
     })
 
+    test('entering Cool does not re-send remembered Jet and Energy Saving OFF', (t) => {
+        const { thinq, dev } = buildReadyDevice(t)
+        try {
+            dev.processTLV([
+                { t: 0x1f7, v: 1 },
+                { t: 0x1f9, v: 0 },
+                { t: 0x323, v: 0 },
+                { t: 0x20d, v: 0 },
+            ])
+            dev.processTLV([
+                { t: 0x1f9, v: 6 },
+                { t: 0x1f7, v: 0 },
+            ])
+            thinq.resetRecorder()
+            // Exact Office AC notification after a composite start in Cool.
+            thinq.emit('data', buf('0000040000008702043E077E407DC1CAD05A4568'))
+            assert.deepEqual(
+                thinq.outbox.map(hex).filter((frame) => frame.slice(16, 18) === '01'),
+                [],
+            )
+        } finally {
+            dev.drop()
+        }
+    })
+
+    test('remembered ON and explicit OFF for Jet and Energy Saving still write', (t) => {
+        const { thinq, dev } = buildReadyDevice(t)
+        try {
+            dev.processTLV([
+                { t: 0x1f7, v: 1 },
+                { t: 0x1f9, v: 0 },
+                { t: 0x323, v: 1 },
+                { t: 0x20d, v: 1 },
+            ])
+            dev.processTLV([
+                { t: 0x1f9, v: 6 },
+                { t: 0x1f7, v: 0 },
+            ])
+            thinq.resetRecorder()
+            dev.processTLV([
+                { t: 0x1f9, v: 0 },
+                { t: 0x1f7, v: 1 },
+            ])
+            const writes = () => thinq.outbox.map(hex).filter((frame) => frame.slice(16, 18) === '01')
+            assert.deepEqual(
+                writes().map((frame) => frame.slice(22, 26).toUpperCase()),
+                ['C8C1', '8341'],
+            )
+            thinq.resetRecorder()
+            dev.setProperty('jet-', 'OFF')
+            dev.setProperty('energysave-', 'OFF')
+            assert.deepEqual(
+                writes().map((frame) => frame.slice(22, 26).toUpperCase()),
+                ['C8C0', '8340'],
+            )
+        } finally {
+            dev.drop()
+        }
+    })
+
     test('HA write climate-mode=fan_only emits expected bytes', (t) => {
         const { thinq, dev, ha } = buildReadyDevice(t)
         // Pre-state observed in the capture at the moment of this write.

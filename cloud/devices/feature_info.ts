@@ -47,6 +47,8 @@ export type GatedFieldOptions = {
      * re-sending is not known to be silent.
      */
     resendOnEdges?: boolean
+    /** Filter automatic re-sends without changing whether explicit writes are accepted. */
+    shouldResend?: (value: string) => boolean
 }
 
 /**
@@ -58,7 +60,13 @@ export class StateGate<T> {
     private prev: { state: T } | undefined
     private readonly gated: Record<string, Requirement<T>> = {}
     // settings to re-send when the state changes, see addField
-    private readonly remembered: { name: string; req: Requirement<T>; onEdges: boolean; value?: string }[] = []
+    private readonly remembered: {
+        name: string
+        req: Requirement<T>
+        onEdges: boolean
+        shouldResend?: (value: string) => boolean
+        value?: string
+    }[] = []
 
     constructor(
         private readonly dev: TLVDevice,
@@ -94,9 +102,10 @@ export class StateGate<T> {
         if (prev && prev.state === state) return
         this.prev = { state }
 
-        for (const { name, req, value, onEdges } of this.remembered) {
+        for (const { name, req, value, onEdges, shouldResend } of this.remembered) {
             if (value === undefined || !req.allows(state)) continue
             if (onEdges && prev && req.allows(prev.state)) continue
+            if (shouldResend && !shouldResend(value)) continue
             this.dev.setProperty(name + '-', value)
         }
         this.publishAvailability()
@@ -117,7 +126,13 @@ export class StateGate<T> {
         req: Requirement<T>,
         opts: GatedFieldOptions = {},
     ) {
-        const memory = { name, req, onEdges: !!opts.resendOnEdges, value: undefined as string | undefined }
+        const memory = {
+            name,
+            req,
+            onEdges: !!opts.resendOnEdges,
+            shouldResend: opts.shouldResend,
+            value: undefined as string | undefined,
+        }
         if (remember) this.remembered.push(memory)
 
         config['components'][name] = allowExtendedType<ComponentInfo, ComponentInfo & Record<string, unknown>>({

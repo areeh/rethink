@@ -220,6 +220,61 @@ describe('StateGate.addField', () => {
         assert.deepEqual(sent(), [[[ID, 0]]])
     })
 
+    test('automatic re-sends satisfy every combination of mode, saved value, and policy', () => {
+        const states: State[] = ['off', COOL, HEAT]
+        for (const requirement of [coolOnly, anyOn]) {
+            for (const from of states) {
+                for (const to of states) {
+                    for (const value of ['ON', 'OFF']) {
+                        for (const resendOnEdges of [false, true]) {
+                            for (const enabledOnly of [false, true]) {
+                                const { dev, thinq, config, sent, gate, setState } = makeDevice()
+                                gate.addField(config, ID, 'x', {}, onOff, true, requirement, {
+                                    resendOnEdges,
+                                    shouldResend: enabledOnly ? (saved) => saved === 'ON' : undefined,
+                                })
+                                const wasAllowed = requirement.allows(from)
+                                const isAllowed = requirement.allows(to)
+                                const command = [[[ID, value === 'ON' ? 1 : 0]]]
+                                const context = {
+                                    requirement: requirement.text,
+                                    from,
+                                    to,
+                                    value,
+                                    resendOnEdges,
+                                    enabledOnly,
+                                }
+                                setState(from)
+                                dev.setProperty('x-', value)
+                                assert.deepEqual(
+                                    sent(),
+                                    wasAllowed ? command : [],
+                                    JSON.stringify({ ...context, phase: 'direct' }),
+                                )
+                                thinq.resetRecorder()
+                                setState(to)
+                                const shouldReplay =
+                                    from !== to &&
+                                    isAllowed &&
+                                    (!resendOnEdges || !wasAllowed) &&
+                                    (!enabledOnly || value === 'ON')
+                                assert.deepEqual(
+                                    sent(),
+                                    shouldReplay ? command : [],
+                                    JSON.stringify({ ...context, phase: 'transition' }),
+                                )
+                                thinq.resetRecorder()
+                                setState(to)
+                                assert.deepEqual(sent(), [], JSON.stringify({ ...context, phase: 'duplicate' }))
+                                dev.drop()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    })
+
     test('without gateAvailability, the entity is not gated but reads and writes still are', () => {
         const { dev, config, comp, prop, sent, gate, setState } = makeDevice()
         gate.addField(config, ID, 'x', {}, onOff, true, anyOn, { gateAvailability: false })
