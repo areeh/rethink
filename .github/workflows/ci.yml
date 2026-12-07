@@ -4,7 +4,9 @@ on:
     push:
         branches:
             - master
+            - yoga
     pull_request:
+    workflow_dispatch:
 
 permissions:
     contents: read
@@ -48,3 +50,45 @@ jobs:
 
             - name: Test
               run: npm run test
+
+            - name: Mutation check for Yoga AC behavior
+              if: ${{ matrix.node-version == 24 && (github.ref == 'refs/heads/yoga' || github.base_ref == 'yoga') }}
+              run: node scripts/yoga-mutation-check.mjs
+
+    publish-yoga:
+        name: Publish tested Yoga image
+        needs: checks
+        if: ${{ github.repository == 'areeh/rethink' && github.ref == 'refs/heads/yoga' && github.event_name != 'pull_request' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        permissions:
+            contents: read
+            packages: write
+
+        steps:
+            - name: Checkout the tested revision
+              uses: actions/checkout@v4
+              with:
+                  ref: ${{ github.sha }}
+
+            - name: Set up Docker Buildx
+              uses: docker/setup-buildx-action@v3
+
+            - name: Log in to GHCR
+              uses: docker/login-action@v3
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Build and publish by commit
+              uses: docker/build-push-action@v6
+              with:
+                  context: .
+                  platforms: linux/amd64
+                  push: true
+                  tags: ghcr.io/areeh/rethink:sha-${{ github.sha }}
+                  labels: |
+                      org.opencontainers.image.source=https://github.com/areeh/rethink
+                      org.opencontainers.image.revision=${{ github.sha }}
+                  build-args: GIT_REVISION=${{ github.sha }}
